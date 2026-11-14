@@ -95,6 +95,7 @@ constexpr DWORD WAVE_Meshes = 0x40;       // TArray<sLastStandMeshInfo> (0x2C ea
 constexpr DWORD MESH_Size = 0x2C;
 constexpr DWORD MESH_Weight = 0x28;
 constexpr DWORD LI_GameInfo = 0x7FC;
+constexpr DWORD LI_TimeSeconds = 0x688;
 constexpr DWORD GI_Mode = 0x3FC;
 constexpr DWORD PAWN_Controller = 0xA38;
 constexpr DWORD PAWN_Controller2 = 0x3D0;
@@ -779,6 +780,17 @@ LSInfo* LSSlot(BYTE* sp, bool create) {
     return l;
 }
 
+// Both tables are keyed by spawner pointers: emptied on every new level and checkpoint reload (the
+// spawner inits that follow fill them again), so a new spawner at an old address gets nothing stale.
+scc::LevelWatch g_tableWatch;
+
+void ForgetSpawnerTables() {
+    memset(g_voices, 0, sizeof(g_voices));
+    memset(g_ls, 0, sizeof(g_ls));
+    g_voiceNext = 0;
+    g_lsNext = 0;
+}
+
 enum Kind { K_Other, K_Story, K_Hunter, K_MultiBB, K_FaceOff, K_LastStand };
 Kind KindOf(BYTE* sp) {
     switch (*reinterpret_cast<DWORD*>(sp)) {
@@ -909,6 +921,102 @@ void RewriteWaveClasses(BYTE* sp, const char* map) {
     Log("  LastStand: %d of %d wave classes remapped", changed, nw);
 }
 
+// ---------------------------------------------------------------------------------------------
+// Map values of what the spawner init changes (+0x38A class, +0x410 presets, Last Stand wave classes).
+// Init runs again on the same spawners at a checkpoint reload, with the fields as the checkpoint left
+// them (this plugin's values): each init first puts the map's values back, then applies the current
+// settings, so nothing is applied twice (a class map A:B, B:C stays one step) and a setting switched
+// off goes back to vanilla. A new spawner at an old address is told apart by its level, the map load
+// counter and its fields (they must still hold what the last init wrote).
+// ---------------------------------------------------------------------------------------------
+constexpr int kSnapWaves = 64;
+struct Snap {
+    BYTE* sp;
+    BYTE* level;
+    DWORD gen;        // scc::LevelGen() at the first init (LoadMap bumps it after its inits)
+    BYTE cls0, clsW;  // map / written class
+    int nPre0, nPreW;  // -1 = more than kMaxPresets (left alone)
+    void* pre0[kMaxPresets];
+    void* preW[kMaxPresets];
+    int nWaves;       // -1 = more than kSnapWaves (left alone)
+    BYTE waves0[kSnapWaves], wavesW[kSnapWaves];
+};
+constexpr int kMaxSnaps = 128;
+Snap g_snaps[kMaxSnaps];
+int g_snapNext = 0;
+
+int ReadPresets(BYTE* sp, void** out) {
+    void** data = *reinterpret_cast<void***>(sp + SP_Presets);
+    int num = I32(sp, SP_Presets + 4);
+    if (num < 0 || num > kMaxPresets || (num && !data)) return -1;
+    if (num) memcpy(out, data, num * sizeof(void*));
+    return num;
+}
+
+void SetPresets(BYTE* sp, void* const* p, int n) {
+    I32(sp, SP_Presets + 4) = 0;
+    for (int i = 0; i < n; ++i) ArrayAdd(sp + SP_Presets, p[i]);
+}
+
+int ReadWaves(BYTE* sp, BYTE* out) {
+    BYTE* waves = PTR(sp, LS_Waves);
+    int nw = I32(sp, LS_Waves + 4);
+    if (nw < 0 || nw > kSnapWaves || (nw && !waves)) return -1;
+    for (int w = 0; w < nw; ++w) out[w] = waves[w * WAVE_Size + WAVE_Class];
+    return nw;
+}
+
+// The spawner still holds what the last init wrote.
+bool Holds(const Snap& s, BYTE* sp, Kind kind) {
+    if (kind == K_LastStand) {
+        BYTE w[kSnapWaves];
+        int nw = ReadWaves(sp, w);
+        if (nw != s.nWaves || (nw > 0 && memcmp(w, s.wavesW, nw))) return false;
+    } else if (sp[SP_NPCClass] != s.clsW) {
+        return false;
+    }
+    void* p[kMaxPresets];
+    int np = ReadPresets(sp, p);
+    return np == s.nPreW && (np <= 0 || !memcmp(p, s.preW, np * sizeof(void*)));
+}
+
+// This spawner's snapshot. A re-init gets the map's values back into the spawner first.
+Snap* SnapFor(BYTE* sp, Kind kind, BYTE* level, bool* reinit) {
+    DWORD gen = scc::LevelGen();
+    Snap* s = nullptr;
+    for (Snap& x : g_snaps)
+        if (x.sp == sp) {
+            s = &x;
+            break;
+        }
+    *reinit = s && s->level == level && gen - s->gen <= 1 && Holds(*s, sp, kind);
+    if (*reinit) {
+        if (kind != K_LastStand) sp[SP_NPCClass] = s->cls0;
+        if (s->nPre0 >= 0) SetPresets(sp, s->pre0, s->nPre0);
+        BYTE* waves = PTR(sp, LS_Waves);
+        if (kind == K_LastStand && waves)
+            for (int w = 0; w < s->nWaves; ++w) waves[w * WAVE_Size + WAVE_Class] = s->waves0[w];
+        return s;
+    }
+    if (!s) {
+        s = &g_snaps[g_snapNext];
+        g_snapNext = (g_snapNext + 1) % kMaxSnaps;
+    }
+    s->sp = sp;
+    s->level = level;
+    s->gen = gen;
+    s->cls0 = sp[SP_NPCClass];
+    s->nPre0 = ReadPresets(sp, s->pre0);
+    s->nWaves = kind == K_LastStand ? ReadWaves(sp, s->waves0) : 0;
+    return s;
+}
+
+void RecordWritten(Snap* s, BYTE* sp, Kind kind) {
+    s->clsW = sp[SP_NPCClass];
+    s->nPreW = ReadPresets(sp, s->preW);
+    if (kind == K_LastStand && s->nWaves > 0) ReadWaves(sp, s->wavesW);
+}
+
 const char* SoundName(void* snd, char* out, size_t n);
 bool g_nameOk = false;  // FN_NameStr checked
 
@@ -934,21 +1042,8 @@ DWORD SpawnerSeed(BYTE* sp, const char* map, int mode, int bb, Kind kind) {
     return h ? h : 1;
 }
 
-void OnSpawnerInit(BYTE* sp) {
-    if (!g_cfg.enabled) return;
-    Kind kind = KindOf(sp);
-    if (kind == K_Other) return;
-
-    SpawnerVoice* sv = VoiceSlot(sp, true);
-    sv->sp = sp;
-    sv->voice = -1;
-    memset(sv->map, -1, sizeof(sv->map));
-    if (kind == K_LastStand) {
-        LSInfo* l = LSSlot(sp, false);
-        if (l) memset(l, 0, sizeof(*l));
-    }
-    if (kind == K_Story) return;
-
+// The settings' changes to one spawner (its fields hold the map's values).
+void Customize(BYTE* sp, Kind kind, SpawnerVoice* sv) {
     int mode = CurrentMode();
     if (!IsDeniableOps(mode)) return;
     char map[64];
@@ -1001,8 +1096,32 @@ void OnSpawnerInit(BYTE* sp) {
     if (sv->voice >= 0) Log("  voice -> %s", VoiceLabel(sv->voice));
 }
 
+void OnSpawnerInit(BYTE* sp) {
+    if (!g_cfg.enabled) return;
+    Kind kind = KindOf(sp);
+    if (kind == K_Other) return;
+    BYTE* li = reinterpret_cast<GetLevelInfoFn>(FN_GetLevelInfo)();
+    if (g_tableWatch.Changed(li, li ? *reinterpret_cast<float*>(li + LI_TimeSeconds) : 0.0f)) ForgetSpawnerTables();
+
+    SpawnerVoice* sv = VoiceSlot(sp, true);
+    sv->sp = sp;
+    sv->voice = -1;
+    memset(sv->map, -1, sizeof(sv->map));
+    if (kind == K_LastStand) {
+        LSInfo* l = LSSlot(sp, false);
+        if (l) memset(l, 0, sizeof(*l));
+    }
+    if (kind == K_Story) return;
+
+    bool reinit = false;
+    Snap* snap = SnapFor(sp, kind, li, &reinit);
+    if (reinit) Log("Spawner %p re-initialised (checkpoint reload): map class / presets / waves put back first", sp);
+    if (g_cfg.models || g_cfg.voices) Customize(sp, kind, sv);
+    RecordWritten(snap, sp, kind);
+}
+
 void OnSpawned(BYTE* sp, BYTE* pawn) {
-    if (!g_cfg.enabled || !g_cfg.voices) return;
+    if (!g_cfg.enabled || !g_cfg.voices || KindOf(sp) == K_Other) return;
     SpawnerVoice* sv = VoiceSlot(sp, false);
     if (!sv) return;
     int v = sv->voice;
@@ -1342,13 +1461,7 @@ PickFn g_origPick;
 
 void __fastcall Hook_SpawnerInit(BYTE* sp, void* edx) {
     __try {
-        if (g_cfg.models || g_cfg.voices) {
-            OnSpawnerInit(sp);
-        } else if (LSInfo* l = LSSlot(sp, false)) {
-            // Both off (only after a reload): forget the Last Stand swaps of an earlier level, whose
-            // presets may no longer exist.
-            memset(l, 0, sizeof(*l));
-        }
+        OnSpawnerInit(sp);  // with Models and Voices off it only puts the map's values back
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         Log("Spawner %p: override faulted, rest left vanilla", sp);
     }
@@ -1479,6 +1592,7 @@ void Install() {
     }
     if (g_cfg.allModeTextures) PatchModeTextures();
     if (!CheckAll(kCoreSigs, _countof(kCoreSigs), "everything")) return;
+    scc::InstallLevelGen();
     g_sessionOk = CheckAll(kSessionSigs, _countof(kSessionSigs), "map name from session (file fallback only)");
     g_nameOk = CheckBytes(FN_NameStr, "55 8B EC 56 8B F1 EB 08 6A 00 FF 15 2C 93 F2 00");
     if (!g_nameOk) Log("Signature mismatch at %08lX (FName -> string): spawner seeds use map / mode / tier only", FN_NameStr);
@@ -1535,7 +1649,7 @@ BOOL APIENTRY DllMain(HMODULE mod, DWORD reason, LPVOID) {
 // Re-reads this mod's INI and applies every setting that can change while the game runs.
 // Called by Conviction.Sync on the game thread, outside a running co-op match. Returns 1.
 // Spawner, voice, bank and bark-filter settings (and the per-map sections) are read when a level's spawners
-// init / enemies spawn / banks load / a bark plays, so they apply from the next map. Enabled,
+// init / enemies spawn / banks load / a bark plays, so they apply from the next map or checkpoint reload. Enabled,
 // ParseExtraBarkFamilies and BuildAllModeTextures stay as they were at startup (restart).
 extern "C" __declspec(dllexport) int __cdecl ConvictionReload() {
     if (!g_dir[0]) return 1;
