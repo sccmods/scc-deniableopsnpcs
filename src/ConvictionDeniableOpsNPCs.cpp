@@ -57,6 +57,7 @@ namespace {
 // ---------------------------------------------------------------------------------------------
 // Game addresses (Conviction_game.exe, image base 0x400000, no ASLR)
 // ---------------------------------------------------------------------------------------------
+constexpr DWORD VA_LinLoad = 0x13A2348;  // linear (UMD stream) load mode
 constexpr DWORD FN_SpawnerInit = 0x006AFEB8;   // void __thiscall(spawner): class tables + preset registration
 constexpr DWORD FN_Spawn = 0x006AFAAE;         // APawn* __thiscall(spawner, spawnPoint)
 constexpr DWORD FN_LSPickMesh = 0x006C4569;    // void* __thiscall(lastStandSpawner, spawnPoint)
@@ -642,6 +643,13 @@ void* LoadPreset(const char* path) {
 
 // LoadMissingPresets for the map being set up: its section's key, else [General].
 bool g_loadNow = false;
+
+// A package the level's linear stream holds later (or not at all for this mode) is read behind or out
+// of the stream; 0x4314F4 then dereferences a null chunk (0x4315AA). Only safe when a re-read fix
+// serves such reads from the archive.
+bool LoadSafe() {
+    return !*reinterpret_cast<int*>(VA_LinLoad) || scc::LinearRereadOn();
+}
 
 void* GetPreset(const char* path) {
     void* o = FindPreset(path);
@@ -1277,6 +1285,10 @@ void Customize(BYTE* sp, Kind kind, SpawnerVoice* sv) {
 
     char buf[1024];
     g_loadNow = ReadStr(map, "LoadMissingPresets", buf, sizeof(buf)) ? atoi(buf) != 0 : g_cfg.allowLoad;
+    if (g_loadNow && !LoadSafe()) {
+        g_loadNow = false;
+        Log("  LoadMissingPresets off: no linear re-read fix is on (the load would crash)");
+    }
     if (g_cfg.weapons && g_weaponsOk) SetupWeapons(sp, kind, map, mode, bb);
     // Voices: map-wide class map, then the tier's voice.
     if (g_cfg.voices) {
