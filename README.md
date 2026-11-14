@@ -1,6 +1,6 @@
 # ENEMY VARIETY
 
-New enemy looks and voices in Deniable Ops.
+New enemy looks, voices and guns in Deniable Ops.
 
 Co-op: both players need it (it is part of the CO-OP CODE).
 

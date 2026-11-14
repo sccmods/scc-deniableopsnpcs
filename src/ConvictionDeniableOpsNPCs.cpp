@@ -27,6 +27,8 @@
 //      its preset set for the map's replacement (LastStand.Swap).
 //   7. SoloBarkFilter: in solo Deniable Ops, Russian bark lines that talk about two intruders ("them",
 //      "the other one", ...) listed in [SoloExcludeBarks] are skipped (bark manager vtable +0xD8).
+//   8. Weapons (spawner init too): per tier, m_arrStartingInventory (+0x3FC) is rebuilt from the gun /
+//      grenade templates the level's spawners hold; Last Stand's four category lists likewise.
 // Co-op: every choice (map name, preset shuffle, picks) comes from data both peers share, so both PCs
 // spawn the same enemies when both run the plugin with the same INI (see Rand / GetMap).
 // Every address is checked against its expected bytes first; a mismatch disables only the feature
@@ -103,6 +105,13 @@ constexpr DWORD PAWN_Bark = 0x6C5;
 constexpr DWORD CTRL_Pawn = 0x388;
 constexpr DWORD CTRL_AltBark = 0x441;
 constexpr DWORD CTRL_Bark = 0x44A;
+constexpr DWORD ACTOR_Level = 0x134;     // ULevel*
+constexpr DWORD ACTOR_Flags = 0xA8;      // bit 1: enabled in the current mode
+constexpr DWORD LEVEL_Actors = 0x28;     // TArray<AActor*> {data, count, max}
+constexpr DWORD SP_Inventory = 0x3FC;    // m_arrStartingInventory: item templates; one weapon + every non-weapon
+constexpr DWORD LS_Inventory = 0x4E4;    // Last Stand pistol / shotgun / SMG / assault lists, 0x10 apart
+constexpr DWORD LS_InvStride = 0x10;
+constexpr DWORD ITEM_Flags = 0x574;      // bit 2: weapon (0x6AEF07 hands out one of these)
 constexpr DWORD BM_LevelInfo = 0x2C;
 constexpr DWORD BM_List = 0x94;           // TArray<byte> bark classes of the level
 
@@ -146,6 +155,15 @@ const Sig kBankSigs[] = {
     {0x006C3D94, "E8 ?? ?? ?? ?? 8B 58 48 8B 3B 83 EC 14 8B CC 68 E8 C1 F4 00 03 FE E8", "vanilla bank load call"},
     {FN_GetEngine, "83 3D 78 21 3A 01 00 75 09", "GetEngine"},
     {FN_StrCtor, "33 C0 56 8B F1 57 8B 7C 24 0C 89 46 04 89 46 08", "FString(const char*)"},
+};
+const Sig kWeaponSigs[] = {
+    {0x006AFE50, "8D 86 FC 03 00 00 50", "spawner+0x3FC starting inventory"},
+    {0x006AEF4E, "F6 80 74 05 00 00 04", "item+0x574 weapon bit"},
+    {0x006C40D6, "8B 86 E4 04 00 00", "Last Stand pistol list"},
+    {0x006C4106, "8B 86 F4 04 00 00", "Last Stand shotgun list"},
+    {0x006C4133, "8B 86 04 05 00 00", "Last Stand SMG list"},
+    {0x006C4151, "8B 86 14 05 00 00", "Last Stand assault list"},
+    {0x0053EC78, "8B 8B 34 01 00 00", "actor+0x134 level"},
 };
 const Sig kAltSig = {0x005127CC, "39 78 04 75 16 8A 86 41 04 00 00 84 C0", "SetType alternate bark check"};
 const Sig kFamilySig = {SITE_BarkFamily, "83 F9 11 74 E7 83 F9 12 75 20 EB E0", "barks.xml family filter"};
@@ -200,6 +218,7 @@ struct Config {
     bool models = true;
     bool voices = true;
     bool lastStand = true;
+    bool weapons = true;
     bool allowLoad = false;  // also StaticLoadObject presets the level does not import
     bool allModeTextures = true;  // create .ass textures of every game mode, not just the current one
     DWORD loadFlags = 0;
@@ -267,6 +286,7 @@ void LoadConfig() {
     g_cfg.models = GetPrivateProfileIntA(S, "Models", 1, g_ini) != 0;
     g_cfg.voices = GetPrivateProfileIntA(S, "Voices", 1, g_ini) != 0;
     g_cfg.lastStand = GetPrivateProfileIntA(S, "LastStandSwaps", 1, g_ini) != 0;
+    g_cfg.weapons = GetPrivateProfileIntA(S, "Weapons", 1, g_ini) != 0;
     g_cfg.allowLoad = GetPrivateProfileIntA(S, "LoadMissingPresets", 0, g_ini) != 0;
     g_cfg.allModeTextures = GetPrivateProfileIntA(S, "BuildAllModeTextures", 1, g_ini) != 0;
     g_cfg.loadFlags = (DWORD)GetPrivateProfileIntA(S, "LoadFlags", 0, g_ini);
@@ -620,9 +640,12 @@ void* LoadPreset(const char* path) {
     return reinterpret_cast<LoadObjectFn>(FN_LoadObject)(cls, nullptr, path, nullptr, g_cfg.loadFlags, nullptr);
 }
 
+// LoadMissingPresets for the map being set up: its section's key, else [General].
+bool g_loadNow = false;
+
 void* GetPreset(const char* path) {
     void* o = FindPreset(path);
-    if (!o && g_cfg.allowLoad) o = LoadPreset(path);
+    if (!o && g_loadNow) o = LoadPreset(path);
     return o;
 }
 
@@ -696,23 +719,27 @@ int ResolveItem(const char* item, void** out, int n) {
                 n = AddUnique(out, n, o);
             }
         }
-        if (g_cfg.allowLoad) {
+        if (g_loadNow) {
             int fails = 0;
             for (int i = 0; i < g_cfg.maxIndex; ++i) {
-                if (have[i]) continue;
+                if (have[i]) {
+                    fails = 0;
+                    continue;
+                }
                 snprintf(path, sizeof(path), "%s.%s%02d", pkg, pkg, i);
                 void* o = LoadPreset(path);
                 if (o) {
                     ++found;
+                    fails = 0;
                     n = AddUnique(out, n, o);
-                } else if (found == 0 && ++fails >= 2) {
-                    break;  // the package is not available on this map
+                } else if (++fails >= (found ? 3 : 2)) {
+                    break;  // not on this map, or past the set's last number
                 }
             }
         }
     }
     if (n == before)
-        Log("  no presets found for %s%s", item, g_cfg.allowLoad ? "" : " (not loaded by this level)");
+        Log("  no presets found for %s%s", item, g_loadNow ? "" : " (not loaded by this level)");
     else
         Log("    %s: %d presets", item, n - before);
     return n;
@@ -930,6 +957,8 @@ void RewriteWaveClasses(BYTE* sp, const char* map) {
 // counter and its fields (they must still hold what the last init wrote).
 // ---------------------------------------------------------------------------------------------
 constexpr int kSnapWaves = 64;
+constexpr int kMaxInv = 48;   // items per inventory list
+constexpr int kInvLists = 5;  // starting inventory, then Last Stand pistol / shotgun / SMG / assault
 struct Snap {
     BYTE* sp;
     BYTE* level;
@@ -940,6 +969,9 @@ struct Snap {
     void* preW[kMaxPresets];
     int nWaves;       // -1 = more than kSnapWaves (left alone)
     BYTE waves0[kSnapWaves], wavesW[kSnapWaves];
+    int nInv0[kInvLists], nInvW[kInvLists];  // -1 = not this kind's list, or too long (left alone)
+    void* inv0[kInvLists][kMaxInv];
+    void* invW[kInvLists][kMaxInv];
 };
 constexpr int kMaxSnaps = 128;
 Snap g_snaps[kMaxSnaps];
@@ -956,6 +988,24 @@ int ReadPresets(BYTE* sp, void** out) {
 void SetPresets(BYTE* sp, void* const* p, int n) {
     I32(sp, SP_Presets + 4) = 0;
     for (int i = 0; i < n; ++i) ArrayAdd(sp + SP_Presets, p[i]);
+}
+
+DWORD InvOffset(int list) { return list == 0 ? SP_Inventory : LS_Inventory + (DWORD)(list - 1) * LS_InvStride; }
+int InvLists(Kind kind) { return kind == K_LastStand ? kInvLists : 1; }
+
+int ReadInv(BYTE* sp, int list, void** out) {
+    DWORD off = InvOffset(list);
+    void** data = *reinterpret_cast<void***>(sp + off);
+    int num = I32(sp, off + 4);
+    if (num < 0 || num > kMaxInv || (num && !data)) return -1;
+    if (num) memcpy(out, data, num * sizeof(void*));
+    return num;
+}
+
+void SetInv(BYTE* sp, int list, void* const* p, int n) {
+    DWORD off = InvOffset(list);
+    I32(sp, off + 4) = 0;
+    for (int i = 0; i < n; ++i) ArrayAdd(sp + off, p[i]);
 }
 
 int ReadWaves(BYTE* sp, BYTE* out) {
@@ -977,7 +1027,13 @@ bool Holds(const Snap& s, BYTE* sp, Kind kind) {
     }
     void* p[kMaxPresets];
     int np = ReadPresets(sp, p);
-    return np == s.nPreW && (np <= 0 || !memcmp(p, s.preW, np * sizeof(void*)));
+    if (np != s.nPreW || (np > 0 && memcmp(p, s.preW, np * sizeof(void*)))) return false;
+    for (int l = 0; l < InvLists(kind); ++l) {
+        void* inv[kMaxInv];
+        int ni = ReadInv(sp, l, inv);
+        if (ni != s.nInvW[l] || (ni > 0 && memcmp(inv, s.invW[l], ni * sizeof(void*)))) return false;
+    }
+    return true;
 }
 
 // This spawner's snapshot. A re-init gets the map's values back into the spawner first.
@@ -996,6 +1052,8 @@ Snap* SnapFor(BYTE* sp, Kind kind, BYTE* level, bool* reinit) {
         BYTE* waves = PTR(sp, LS_Waves);
         if (kind == K_LastStand && waves)
             for (int w = 0; w < s->nWaves; ++w) waves[w * WAVE_Size + WAVE_Class] = s->waves0[w];
+        for (int l = 0; l < InvLists(kind); ++l)
+            if (s->nInv0[l] >= 0) SetInv(sp, l, s->inv0[l], s->nInv0[l]);
         return s;
     }
     if (!s) {
@@ -1008,6 +1066,7 @@ Snap* SnapFor(BYTE* sp, Kind kind, BYTE* level, bool* reinit) {
     s->cls0 = sp[SP_NPCClass];
     s->nPre0 = ReadPresets(sp, s->pre0);
     s->nWaves = kind == K_LastStand ? ReadWaves(sp, s->waves0) : 0;
+    for (int l = 0; l < kInvLists; ++l) s->nInv0[l] = l < InvLists(kind) ? ReadInv(sp, l, s->inv0[l]) : -1;
     return s;
 }
 
@@ -1015,6 +1074,7 @@ void RecordWritten(Snap* s, BYTE* sp, Kind kind) {
     s->clsW = sp[SP_NPCClass];
     s->nPreW = ReadPresets(sp, s->preW);
     if (kind == K_LastStand && s->nWaves > 0) ReadWaves(sp, s->wavesW);
+    for (int l = 0; l < kInvLists; ++l) s->nInvW[l] = l < InvLists(kind) ? ReadInv(sp, l, s->invW[l]) : -1;
 }
 
 const char* SoundName(void* snd, char* out, size_t n);
@@ -1042,6 +1102,164 @@ DWORD SpawnerSeed(BYTE* sp, const char* map, int mode, int bb, Kind kind) {
     return h ? h : 1;
 }
 
+// ---------------------------------------------------------------------------------------------
+// Weapons: every gun / grenade template any spawner of the level holds, by name (GI_Gun_Assault_M468,
+// GI_Grenade_Frag, ...). A tier's list picks from these, so only guns the map has can be used.
+// ---------------------------------------------------------------------------------------------
+const char* BaseName(void* obj, char* out, size_t n);
+bool g_weaponsOk = false;  // kWeaponSigs and FN_NameStr checked
+
+struct Gun {
+    void* obj;
+    char name[48];
+    bool enabled;  // enabled in the current mode (preferred: its spawner is live)
+};
+constexpr int kMaxGuns = 48;
+Gun g_guns[kMaxGuns];
+int g_nGuns = 0;
+
+bool ActorEnabled(void* a) { return (static_cast<BYTE*>(a)[ACTOR_Flags] & 2) != 0; }
+bool IsWeapon(void* item) { return (static_cast<BYTE*>(item)[ITEM_Flags] & 4) != 0; }
+
+void AddGun(void* o) {
+    if (!o) return;
+    char name[64];
+    BaseName(o, name, sizeof(name));
+    if (_strnicmp(name, "GI_", 3) || strlen(name) >= sizeof(g_guns[0].name)) return;
+    bool en = ActorEnabled(o);
+    for (int i = 0; i < g_nGuns; ++i)
+        if (!_stricmp(g_guns[i].name, name)) {
+            if (en && !g_guns[i].enabled) {
+                g_guns[i].obj = o;
+                g_guns[i].enabled = true;
+            }
+            return;
+        }
+    if (g_nGuns >= kMaxGuns) return;
+    g_guns[g_nGuns].obj = o;
+    g_guns[g_nGuns].enabled = en;
+    strcpy_s(g_guns[g_nGuns].name, name);
+    ++g_nGuns;
+}
+
+void AddGunsFrom(BYTE* sp, DWORD off) {
+    void** data = *reinterpret_cast<void***>(sp + off);
+    int num = I32(sp, off + 4);
+    if (!data || num <= 0 || num > 256) return;
+    for (int i = 0; i < num; ++i) AddGun(data[i]);
+}
+
+// Rebuilt for every spawner set up (cheap; the level's actor order is the same on both co-op peers).
+void BuildGunPool(BYTE* sp) {
+    g_nGuns = 0;
+    BYTE* level = PTR(sp, ACTOR_Level);
+    if (!level) return;
+    BYTE** actors = reinterpret_cast<BYTE**>(PTR(level, LEVEL_Actors));
+    int count = I32(level, LEVEL_Actors + 4);
+    if (!actors || count <= 0) return;
+    for (int i = 0; i < count; ++i) {
+        BYTE* a = actors[i];
+        if (!a) continue;
+        Kind k = KindOf(a);
+        if (k == K_Other) continue;
+        AddGunsFrom(a, SP_Inventory);
+        if (k == K_LastStand)
+            for (int l = 1; l < kInvLists; ++l) AddGunsFrom(a, InvOffset(l));
+    }
+}
+
+// "M468", "Assault_M468" or "GI_Gun_Assault_M468".
+const Gun* FindGun(const char* tok) {
+    size_t tl = strlen(tok);
+    for (int i = 0; i < g_nGuns; ++i) {
+        const char* n = g_guns[i].name;
+        size_t len = strlen(n);
+        if (!_stricmp(n, tok)) return &g_guns[i];
+        if (len > tl && n[len - tl - 1] == '_' && !_stricmp(n + len - tl, tok)) return &g_guns[i];
+    }
+    return nullptr;
+}
+
+void LogGunPool() {
+    char line[1024];
+    size_t len = 0;
+    line[0] = 0;
+    for (int i = 0; i < g_nGuns && len + 48 < sizeof(line); ++i)
+        len += snprintf(line + len, sizeof(line) - len, "%s%s%s", i ? ", " : "", g_guns[i].name + 3,
+                        g_guns[i].enabled ? "" : "*");
+    Log("  weapons on this map (* = only in spawners of other modes): %s", line);
+}
+
+// "<gun>[*weight], <grenade>, ...". Guns repeat by weight (the spawner picks one at random); every
+// non-weapon is handed to every enemy, so each counts once.
+int ParseWeapons(const char* list, void** out, bool* anyWeapon) {
+    char buf[1024];
+    strncpy_s(buf, list, _TRUNCATE);
+    char* cur = buf;
+    int n = 0;
+    *anyWeapon = false;
+    for (char* t; (t = NextToken(&cur)) != nullptr;) {
+        int w = 1;
+        char* star = strchr(t, '*');
+        if (star) {
+            *star = 0;
+            Trim(t);
+            w = atoi(star + 1);
+            if (w < 1) w = 1;
+            if (w > 16) w = 16;
+        }
+        const Gun* g = FindGun(t);
+        if (!g) {
+            Log("  weapon %s: not on this map", t);
+            continue;
+        }
+        if (IsWeapon(g->obj)) {
+            *anyWeapon = true;
+        } else {
+            bool dup = false;
+            for (int i = 0; i < n; ++i) dup |= out[i] == g->obj;
+            if (dup) continue;
+            w = 1;
+        }
+        for (int i = 0; i < w && n < kMaxInv; ++i) out[n++] = g->obj;
+    }
+    return n;
+}
+
+void SetupWeapons(BYTE* sp, Kind kind, const char* map, int mode, int bb) {
+    char buf[1024];
+    bool ls = kind == K_LastStand;
+    if (ls ? !ReadStr(map, "LastStand.Weapons", buf, sizeof(buf)) : !TierKey(map, mode, bb, "Weapons", buf, sizeof(buf)))
+        return;
+    BuildGunPool(sp);
+    LogGunPool();
+    void* items[kMaxInv];
+    bool anyWeapon;
+    int n = ParseWeapons(buf, items, &anyWeapon);
+    if (!ls) {
+        if (!anyWeapon) {
+            Log("  weapons: no gun resolved from '%s'; vanilla kept", buf);
+            return;
+        }
+        SetInv(sp, 0, items, n);
+        Log("  weapons -> %d items (%s)", n, buf);
+        return;
+    }
+    // Last Stand: each category the list names replaces that category's list; the others stay.
+    static const char* const kCat[4] = {"_Pistol_", "Shotgun", "_SMG_", "_Assault_"};
+    for (int c = 0; c < 4; ++c) {
+        void* cat[kMaxInv];
+        int nc = 0;
+        for (int i = 0; i < n; ++i) {
+            char name[64];
+            if (IsWeapon(items[i]) && strstr(BaseName(items[i], name, sizeof(name)), kCat[c])) cat[nc++] = items[i];
+        }
+        if (nc == 0) continue;
+        SetInv(sp, 1 + c, cat, nc);
+        Log("  Last Stand %s guns -> %d", kCat[c], nc);
+    }
+}
+
 // The settings' changes to one spawner (its fields hold the map's values).
 void Customize(BYTE* sp, Kind kind, SpawnerVoice* sv) {
     int mode = CurrentMode();
@@ -1058,6 +1276,8 @@ void Customize(BYTE* sp, Kind kind, SpawnerVoice* sv) {
         sp[SP_NPCClass] < 15 ? kClassNames[sp[SP_NPCClass]] : "?", I32(sp, SP_Presets + 4));
 
     char buf[1024];
+    g_loadNow = ReadStr(map, "LoadMissingPresets", buf, sizeof(buf)) ? atoi(buf) != 0 : g_cfg.allowLoad;
+    if (g_cfg.weapons && g_weaponsOk) SetupWeapons(sp, kind, map, mode, bb);
     // Voices: map-wide class map, then the tier's voice.
     if (g_cfg.voices) {
         if (ReadStr(map, "VoiceMap", buf, sizeof(buf))) ParseClassVoiceMap(buf, sv->map);
@@ -1116,7 +1336,7 @@ void OnSpawnerInit(BYTE* sp) {
     bool reinit = false;
     Snap* snap = SnapFor(sp, kind, li, &reinit);
     if (reinit) Log("Spawner %p re-initialised (checkpoint reload): map class / presets / waves put back first", sp);
-    if (g_cfg.models || g_cfg.voices) Customize(sp, kind, sv);
+    if (g_cfg.models || g_cfg.voices || g_cfg.weapons) Customize(sp, kind, sv);
     RecordWritten(snap, sp, kind);
 }
 
@@ -1368,6 +1588,15 @@ const char* SoundName(void* snd, char* out, size_t n) {
     return out;
 }
 
+// The object's name without its instance number ("GI_Gun_Pistol_P228" for GI_Gun_Pistol_P228_5).
+const char* BaseName(void* obj, char* out, size_t n) {
+    DWORD fname = *reinterpret_cast<DWORD*>(static_cast<BYTE*>(obj) + OBJ_Name);
+    const char* s = reinterpret_cast<NameStrFn>(FN_NameStr)(*reinterpret_cast<void**>(VA_NameTable), nullptr,
+                                                           (int)(fname & 0x7FFFF));
+    strncpy_s(out, n, s ? s : "", _TRUNCATE);
+    return out;
+}
+
 // Solo = co-op level with one player, in a Deniable Ops mode.
 bool SoloDeniableOps(BYTE* mgr) {
     BYTE* eng = reinterpret_cast<BYTE* (*)()>(FN_GetEngine)();
@@ -1557,7 +1786,7 @@ void InstallHooks() {
                                                                                    : "Bark bank hook failed",
                 g_cfg.nBanks);
     }
-    if (!(g_cfg.models || g_cfg.voices)) return;
+    if (!(g_cfg.models || g_cfg.voices || g_cfg.weapons)) return;
     if (!g_initTried) {
         g_initTried = true;
         if (CheckAll(kModelSigs, _countof(kModelSigs), "spawner overrides")) {
@@ -1596,6 +1825,7 @@ void Install() {
     g_sessionOk = CheckAll(kSessionSigs, _countof(kSessionSigs), "map name from session (file fallback only)");
     g_nameOk = CheckBytes(FN_NameStr, "55 8B EC 56 8B F1 EB 08 6A 00 FF 15 2C 93 F2 00");
     if (!g_nameOk) Log("Signature mismatch at %08lX (FName -> string): spawner seeds use map / mode / tier only", FN_NameStr);
+    g_weaponsOk = g_nameOk && CheckAll(kWeaponSigs, _countof(kWeaponSigs), "weapons");
     bool vtOk = VtHolds(VT_HunterSpawner, 0x168, FN_SpawnerInit) && VtHolds(VT_FaceoffSpawner, 0x168, FN_SpawnerInit) &&
                 VtHolds(VT_MultiBBHunterSpawner, 0x168, FN_SpawnerInit) && VtHolds(VT_CoopSpawner, 0x168, FN_SpawnerInit) &&
                 VtHolds(VT_LastStandSpawner, 0x168, FN_LSInit) && VtHolds(VT_LastStandSpawner, 0x4B0, FN_LSPickMesh) &&
@@ -1660,9 +1890,9 @@ extern "C" __declspec(dllexport) int __cdecl ConvictionReload() {
     g_cfg.allModeTextures = old.allModeTextures;
     g_filterLog = g_cfg.logBarkFilter;
     Log("Settings reloaded (Conviction.Sync): enabled=%d KeepNativeVoicesInSolo=%d SoloBarkFilter=%d Models=%d "
-        "LastStandSwaps=%d Voices=%d ShufflePresets=%d banks=%d",
+        "LastStandSwaps=%d Voices=%d Weapons=%d ShufflePresets=%d banks=%d",
         g_cfg.enabled, g_cfg.keepNativeVoices, g_cfg.soloBarkFilter, g_cfg.models, g_cfg.lastStand, g_cfg.voices,
-        g_cfg.shuffle, g_cfg.nBanks);
+        g_cfg.weapons, g_cfg.shuffle, g_cfg.nBanks);
     if (g_installed && g_cfg.enabled) {
         ApplyAltBark();
         if (g_barkHooked) LoadSoloExcludes();  // the [SoloExcludeBarks] list may have changed
