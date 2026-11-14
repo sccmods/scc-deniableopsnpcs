@@ -66,7 +66,7 @@ constexpr DWORD FN_CoopPickMesh = 0x006ADFF6;  // vtable +0x4B0 of the other coo
 constexpr DWORD FN_GetEngine = 0x00792C63;
 constexpr DWORD FN_StrCtor = 0x0040C571;       // FString(const char*), __thiscall, ret 4
 constexpr DWORD FN_FindObject = 0x0044E286;    // UObject* __cdecl(UClass*, UObject* outer, const char*, int exact)
-constexpr DWORD FN_LoadObject = 0x0044EC58;    // UObject* __cdecl(UClass*, UObject* outer, const char*, const char* file, DWORD flags, void*)
+constexpr DWORD FN_LoadObject = 0x0044EBB0;    // UObject* __cdecl(UClass*, UObject* outer, const char*, const char* file, DWORD flags, void*)
 constexpr DWORD FN_LegoPresetClass = 0x0041A5C4;  // UClass* __cdecl()
 constexpr DWORD FN_SpawnMgrLookup = 0x0059F37C;   // void* __thiscall(spawnManager, FName preset)
 constexpr DWORD FN_ArrayAdd = 0x0087D941;      // int __thiscall(TArray<void*>*, void** item)
@@ -635,10 +635,20 @@ void* FindPreset(const char* path) {
     return reinterpret_cast<FindObjectFn>(FN_FindObject)(cls, nullptr, path, 0);
 }
 
+// Text buffer the engine formats load errors into (ObjectNotFound, PackageNotFound, ...).
+constexpr DWORD VA_ErrorText = 0x013C6668;
+
 void* LoadPreset(const char* path) {
     void* cls = reinterpret_cast<StaticClassFn>(FN_LegoPresetClass)();
     if (!cls) return nullptr;
-    return reinterpret_cast<LoadObjectFn>(FN_LoadObject)(cls, nullptr, path, nullptr, g_cfg.loadFlags, nullptr);
+    char* err = reinterpret_cast<char*>(VA_ErrorText);
+    err[0] = err[1] = 0;
+    void* o = reinterpret_cast<LoadObjectFn>(FN_LoadObject)(cls, nullptr, path, nullptr, g_cfg.loadFlags, nullptr);
+    if (!o && err[0]) {
+        if (err[1]) Log("    load %s: %.300s", path, err);
+        else Log("    load %s: %.300ls", path, reinterpret_cast<const wchar_t*>(err));
+    }
+    return o;
 }
 
 // LoadMissingPresets for the map being set up: its section's key, else [General].
