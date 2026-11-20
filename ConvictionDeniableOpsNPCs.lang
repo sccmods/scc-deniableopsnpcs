@@ -13,7 +13,6 @@ da=FJENDEVARIATION
 ru=РАЗНЫЕ ВРАГИ
 uk=РОЗМАЇТТЯ ВОРОГІВ
 zh=敌人多样化
-ar=تنوع الأعداء
 
 en=New enemy looks, voices and guns in Deniable Ops.
 fr=Nouvelles apparences, voix et armes ennemies en Opérations confidentielles.
@@ -27,7 +26,6 @@ da=Fjender med nyt udseende, nye stemmer og våben i Deniable Ops.
 ru=Новые облик, голоса и оружие врагов в Deniable Ops.
 uk=Новий вигляд, голоси й зброя ворогів у Deniable Ops.
 zh=秘密行动中敌人的新外观、语音和枪械。
-ar=مظاهر وأصوات وأسلحة جديدة للأعداء في العمليات السرية.
 
 en=ENABLED
 fr=ACTIVÉ
@@ -41,7 +39,6 @@ da=AKTIVERET
 ru=ВКЛЮЧЕНО
 uk=УВІМКНЕНО
 zh=启用
-ar=مفعل
 
 en=Turns this mod's effect on.
 fr=Active l'effet de ce mod.
@@ -55,7 +52,6 @@ da=Slår moddens effekt til.
 ru=Включает эффект этого мода.
 uk=Вмикає дію цього моду.
 zh=开启此模组的效果。
-ar=يشغل تأثير هذا التعديل.
 
 en=RUSSIAN VOICES IN SOLO
 fr=VOIX RUSSES EN SOLO
@@ -69,7 +65,6 @@ da=RUSSISKE STEMMER I SOLO
 ru=РУССКИЕ ГОЛОСА В ОДИНОЧКУ
 uk=РОСІЙСЬКІ ГОЛОСИ В СОЛО
 zh=单人保留俄语
-ar=أصوات روسية في الفردي
 
 en=Solo: Russian enemies speak Russian, like in co-op.
 fr=Solo : les ennemis russes parlent russe, comme en coop.
@@ -83,7 +78,6 @@ da=Solo: russiske fjender taler russisk, som i co-op.
 ru=В одиночку: русские враги говорят по-русски, как в кооперативе.
 uk=Соло: російські вороги говорять російською, як у кооперативі.
 zh=单人：俄罗斯敌人说俄语，与合作模式相同。
-ar=الفردي: الأعداء الروس يتكلمون الروسية كما في التعاوني.
 
 en=NO CO-OP LINES IN SOLO
 fr=PAS DE RÉPLIQUES COOP EN SOLO
@@ -97,7 +91,6 @@ da=INGEN CO-OP-REPLIKKER I SOLO
 ru=БЕЗ КООП-РЕПЛИК В ОДИНОЧКУ
 uk=БЕЗ КООП-РЕПЛІК У СОЛО
 zh=单人无合作台词
-ar=بلا عبارات تعاونية في الفردي
 
 en=Solo: enemies don't say lines meant for two players.
 fr=Solo : les ennemis ne disent pas les répliques prévues pour deux joueurs.
@@ -111,7 +104,6 @@ da=Solo: fjender siger ikke replikker beregnet til to spillere.
 ru=В одиночку: враги не произносят реплики, рассчитанные на двух игроков.
 uk=Соло: вороги не кажуть реплік, призначених для двох гравців.
 zh=单人：敌人不说针对两名玩家的台词。
-ar=الفردي: لا يقول الأعداء عبارات مخصصة للاعبين اثنين.
 
 en=NEW ENEMY MODELS
 fr=NOUVEAUX MODÈLES ENNEMIS
@@ -125,7 +117,6 @@ da=NYE FJENDEMODELLER
 ru=НОВЫЕ МОДЕЛИ ВРАГОВ
 uk=НОВІ МОДЕЛІ ВОРОГІВ
 zh=新敌人模型
-ar=نماذج أعداء جديدة
 
 en=Enemies use different character models.
 fr=Les ennemis utilisent d'autres modèles de personnages.
@@ -139,7 +130,6 @@ da=Fjender bruger andre figurmodeller.
 ru=Враги получают другие модели персонажей.
 uk=Вороги отримують інші моделі персонажів.
 zh=敌人使用不同的角色模型。
-ar=يستخدم الأعداء نماذج شخصيات مختلفة.
 
 en=LAST STAND MODEL SWAPS
 fr=MODÈLES EN SURVIE
@@ -153,7 +143,6 @@ da=MODELSKIFT I INVASION
 ru=НОВЫЕ МОДЕЛИ В «ПОСЛЕДНЕМ РУБЕЖЕ»
 uk=НОВІ МОДЕЛІ: ОСТАННІЙ РУБІЖ
 zh=最后防线替换模型
-ar=نماذج جديدة في الصمود الأخير
 
 en=New enemy models in Last Stand too.
 fr=Nouveaux modèles ennemis aussi en Survie.
@@ -167,7 +156,6 @@ da=Nye fjendemodeller også i Invasion.
 ru=Новые модели врагов и в «Последнем рубеже».
 uk=Нові моделі ворогів також у режимі Останній рубіж.
 zh=最后防线中也使用新敌人模型。
-ar=نماذج أعداء جديدة في الصمود الأخير أيضا.
 
 en=NEW ENEMY VOICES
 fr=NOUVELLES VOIX ENNEMIES
@@ -181,7 +169,6 @@ da=NYE FJENDESTEMMER
 ru=НОВЫЕ ГОЛОСА ВРАГОВ
 uk=НОВІ ГОЛОСИ ВОРОГІВ
 zh=新敌人语音
-ar=أصوات أعداء جديدة
 
 en=Enemies use different voices.
 fr=Les ennemis utilisent d'autres voix.
@@ -195,7 +182,6 @@ da=Fjender bruger andre stemmer.
 ru=Враги говорят другими голосами.
 uk=Вороги говорять іншими голосами.
 zh=敌人使用不同的语音。
-ar=يستخدم الأعداء أصواتا مختلفة.
 
 en=NEW ENEMY WEAPONS
 fr=NOUVELLES ARMES ENNEMIES
@@ -209,7 +195,6 @@ da=NYE FJENDEVÅBEN
 ru=НОВОЕ ОРУЖИЕ ВРАГОВ
 uk=НОВА ЗБРОЯ ВОРОГІВ
 zh=新敌人武器
-ar=أسلحة أعداء جديدة
 
 en=Enemies carry guns that fit who they are.
 fr=Les ennemis portent des armes adaptées à leur profil.
@@ -223,7 +208,6 @@ da=Fjender bærer våben, der passer til, hvem de er.
 ru=Враги носят оружие под стать себе.
 uk=Вороги носять зброю, що їм пасує.
 zh=敌人携带符合其身份的枪械。
-ar=يحمل الأعداء أسلحة تناسب هويتهم.
 
 en=MIX ENEMY MODELS
 fr=MÉLANGER LES MODÈLES
@@ -237,7 +221,6 @@ da=BLAND FJENDEMODELLER
 ru=СМЕШИВАТЬ МОДЕЛИ ВРАГОВ
 uk=ЗМІШУВАТИ МОДЕЛІ
 zh=混合敌人模型
-ar=تنويع نماذج الأعداء
 
 en=Enemies that spawn in a row look different.
 fr=Les ennemis qui apparaissent à la suite ont des apparences différentes.
@@ -251,4 +234,3 @@ da=Fjender, der dukker op efter hinanden, ser forskellige ud.
 ru=Враги, появляющиеся подряд, выглядят по-разному.
 uk=Вороги, що з’являються поспіль, виглядають по-різному.
 zh=接连出现的敌人外观各不相同。
-ar=الأعداء الذين يظهرون تباعا يبدون مختلفين.
