@@ -1,4 +1,7 @@
-// ConvictionDeniableOpsNPCs - Ultimate ASI Loader plugin for Splinter Cell: Conviction (PC, Conviction_game.exe 1.04).
+// ConvictionDeniableOpsNPCs - Ultimate ASI Loader plugin for Splinter Cell: Conviction (PC, Conviction_game.exe
+// retail 1.04 or the Ubisoft Connect 2015 build; any other build leaves the game alone).
+//
+// Addresses in the comments are retail 1.04; each one in the code is scc::VA(retail, Ubisoft Connect).
 //
 // Gives every Deniable Ops map enemies whose voices and character models fit the map's setting and tier.
 //
@@ -55,33 +58,35 @@ using scc::WriteCode;
 namespace {
 
 // ---------------------------------------------------------------------------------------------
-// Game addresses (Conviction_game.exe, image base 0x400000, no ASLR)
+// Game addresses (Conviction_game.exe, image base 0x400000, no ASLR): scc::VA(retail 1.04, Ubisoft Connect)
 // ---------------------------------------------------------------------------------------------
-constexpr DWORD VA_LinLoad = 0x13A2348;  // linear (UMD stream) load mode
-constexpr DWORD FN_SpawnerInit = 0x006AFEB8;   // void __thiscall(spawner): class tables + preset registration
-constexpr DWORD FN_Spawn = 0x006AFAAE;         // APawn* __thiscall(spawner, spawnPoint)
-constexpr DWORD FN_LSPickMesh = 0x006C4569;    // void* __thiscall(lastStandSpawner, spawnPoint)
-constexpr DWORD FN_LSInit = 0x006C498D;        // Last Stand vtable +0x168 (calls FN_SpawnerInit)
-constexpr DWORD FN_CoopPickMesh = 0x006ADFF6;  // vtable +0x4B0 of the other coop spawners
-constexpr DWORD FN_GetEngine = 0x00792C63;
-constexpr DWORD FN_StrCtor = 0x0040C571;       // FString(const char*), __thiscall, ret 4
-constexpr DWORD FN_FindObject = 0x0044E286;    // UObject* __cdecl(UClass*, UObject* outer, const char*, int exact)
-constexpr DWORD FN_LoadObject = 0x0044EBB0;    // UObject* __cdecl(UClass*, UObject* outer, const char*, const char* file, DWORD flags, void*)
-constexpr DWORD FN_LegoPresetClass = 0x0041A5C4;  // UClass* __cdecl()
-constexpr DWORD FN_SpawnMgrLookup = 0x0059F37C;   // void* __thiscall(spawnManager, FName preset)
-constexpr DWORD FN_ArrayAdd = 0x0087D941;      // int __thiscall(TArray<void*>*, void** item)
-constexpr DWORD FN_GetLevelInfo = 0x00592735;  // ALevelInfo* __cdecl()
+const DWORD VA_LinLoad = scc::VA(0x013A2348, 0x013A3404);  // linear (UMD stream) load mode
+const DWORD FN_SpawnerInit = scc::VA(0x006AFEB8, 0x006B015C);   // void __thiscall(spawner): class tables + preset registration
+const DWORD FN_Spawn = scc::VA(0x006AFAAE, 0x006AFD52);         // APawn* __thiscall(spawner, spawnPoint)
+const DWORD FN_LSPickMesh = scc::VA(0x006C4569, 0x006C491E);    // void* __thiscall(lastStandSpawner, spawnPoint)
+const DWORD FN_LSInit = scc::VA(0x006C498D, 0x006C4D42);        // Last Stand vtable +0x168 (calls FN_SpawnerInit)
+const DWORD FN_CoopPickMesh = scc::VA(0x006ADFF6, 0x006AE29A);  // vtable +0x4B0 of the other coop spawners
+const DWORD FN_GetEngine = scc::VA(0x00792C63, 0x00792ECC);
+const DWORD FN_StrCtor = scc::VA(0x0040C571, 0x0040C7B3);       // FString(const char*), __thiscall, ret 4
+const DWORD FN_FindObject = scc::VA(0x0044E286, 0x0044EAE1);    // UObject* __cdecl(UClass*, UObject* outer, const char*, int exact)
+const DWORD FN_LoadObject = scc::VA(0x0044EBB0, 0x0044F40B);    // UObject* __cdecl(UClass*, UObject* outer, const char*, const char* file, DWORD flags, void*)
+const DWORD FN_LegoPresetClass = scc::VA(0x0041A5C4, 0x0041B1AF);  // UClass* __cdecl()
+const DWORD FN_SpawnMgrLookup = scc::VA(0x0059F37C, 0x0059F5FE);   // void* __thiscall(spawnManager, FName preset)
+const DWORD FN_ArrayAdd = scc::VA(0x0087D941, 0x007F9EE3);      // int __thiscall(TArray<void*>*, void** item)
+const DWORD FN_GetLevelInfo = scc::VA(0x00592735, 0x00592CA9);  // ALevelInfo* __cdecl()
 
-constexpr DWORD SITE_BankMode = 0x006C3D12;    // mov eax,[ecx+2Ch]; mov eax,[eax+7FCh]  (9 bytes)
-constexpr DWORD SITE_AltBark = 0x005127CF;     // jne 0x5127E7 (skip the alternate unless 1 player)
-constexpr DWORD SITE_BarkFamily = 0x006C3447;  // cmp ecx,11h / je / cmp ecx,12h / jne / jmp (12 bytes)
+const DWORD SITE_BankMode = scc::VA(0x006C3D12, 0x006C40C7);    // mov eax,[ecx+2Ch]; mov eax,[eax+7FCh]  (9 bytes)
+const DWORD RET_BankMode = scc::VA(0x006C3D1B, 0x006C40D0);     // SITE_BankMode + 9: movzx edi,[eax+3FCh]
+const DWORD RET_BankDone = scc::VA(0x006C3DD4, 0x006C4189);     // after the continuation's xor ebx,ebx
+const DWORD SITE_AltBark = scc::VA(0x005127CF, 0x00512F62);     // jne 0x5127E7 (skip the alternate unless 1 player)
+const DWORD SITE_BarkFamily = scc::VA(0x006C3447, 0x006C37FC);  // cmp ecx,11h / je / cmp ecx,12h / jne / jmp (12 bytes)
 
-constexpr DWORD VT_CoopSpawner = 0x0104D834;
-constexpr DWORD VT_FaceoffSpawner = 0x0104DD2C;
-constexpr DWORD VT_HunterSpawner = 0x0104E224;
-constexpr DWORD VT_MultiBBHunterSpawner = 0x0104E71C;
-constexpr DWORD VT_RussianSpySpawner = 0x0104EC14;
-constexpr DWORD VT_LastStandSpawner = 0x01064574;
+const DWORD VT_CoopSpawner = scc::VA(0x0104D834, 0x0104D89C);
+const DWORD VT_FaceoffSpawner = scc::VA(0x0104DD2C, 0x0104DD94);
+const DWORD VT_HunterSpawner = scc::VA(0x0104E224, 0x0104E28C);
+const DWORD VT_MultiBBHunterSpawner = scc::VA(0x0104E71C, 0x0104E784);
+const DWORD VT_RussianSpySpawner = scc::VA(0x0104EC14, 0x0104EC7C);
+const DWORD VT_LastStandSpawner = scc::VA(0x01064574, 0x010645DC);
 
 // Field offsets
 constexpr DWORD ACTOR_BlackBox = 0x40;    // m_iOriginalBlackBoxID (vtable +0x478 returns it)
@@ -116,57 +121,64 @@ constexpr DWORD ITEM_Flags = 0x574;      // bit 2: weapon (0x6AEF07 hands out on
 constexpr DWORD BM_LevelInfo = 0x2C;
 constexpr DWORD BM_List = 0x94;           // TArray<byte> bark classes of the level
 
+// hex = the bytes expected on retail 1.04; ubi = the Ubisoft Connect bytes where they differ (embedded
+// addresses), else null (same bytes).
 struct Sig {
     DWORD va;
     const char* hex;
     const char* what;
+    const char* ubi = nullptr;
 };
+const char* SigHex(const Sig& s) { return s.ubi && scc::GameBuild() == scc::BUILD_UBI2015 ? s.ubi : s.hex; }
 
 const Sig kCoreSigs[] = {
-    {FN_GetLevelInfo, "E8 29 05 20 00 85 C0 74 0C 8B 10 8B C8 FF 92 04 01 00 00", "GetLevelInfo"},
-    {0x00795B97, "8B 41 40 C3", "actor+0x40 black box id"},
+    {FN_GetLevelInfo, "E8 29 05 20 00 85 C0 74 0C 8B 10 8B C8 FF 92 04 01 00 00", "GetLevelInfo",
+     "E8 1E 02 20 00 85 C0 74 0C 8B 10 8B C8 FF 92 04 01 00 00"},
+    {scc::VA(0x00795B97, 0x004A4AEF), "8B 41 40 C3", "actor+0x40 black box id"},
 };
 const Sig kModelSigs[] = {
     {FN_SpawnerInit, "55 8B EC 51 53 56 57 8B F9 E8", "ECoopSpawner class/preset init"},
-    {0x006B03C1, "8D 87 10 04 00 00 50 E8", "init registers spawner+0x410 presets"},
+    {scc::VA(0x006B03C1, 0x006B0665), "8D 87 10 04 00 00 50 E8", "init registers spawner+0x410 presets"},
     {FN_FindObject, "55 8B EC 51 33 C0 83 7D 0C FF 57 0F 94 C0", "StaticFindObject"},
     {FN_LoadObject, "55 8B EC 51 6A 01 6A 01 8D 45 10 50 8D 45 0C 50", "StaticLoadObject"},
-    {FN_LegoPresetClass, "83 3D 28 9D 42 01 00 75 15 68 24 D8 F3 00", "ULegoPreset::StaticClass"},
+    {FN_LegoPresetClass, "83 3D 28 9D 42 01 00 75 15 68 24 D8 F3 00", "ULegoPreset::StaticClass",
+     "83 3D E8 AD 42 01 00 75 15 68 7C D8 F3 00"},
     {FN_ArrayAdd, "56 6A 04 6A 01 8B F1 E8", "TArray<ptr>::AddItem"},
-    {0x006AD7CF, "0F B6 81 8A 03 00 00", "spawner+0x38A npc class"},
-    {0x006AE028, "8D 8F F8 03 00 00 8B 01 40 99 8D B7 10 04 00 00", "spawner+0x3F8 / +0x410 mesh pick"},
+    {scc::VA(0x006AD7CF, 0x006ADA73), "0F B6 81 8A 03 00 00", "spawner+0x38A npc class"},
+    {scc::VA(0x006AE028, 0x006AE2CC), "8D 8F F8 03 00 00 8B 01 40 99 8D B7 10 04 00 00", "spawner+0x3F8 / +0x410 mesh pick"},
 };
 const Sig kVoiceSigs[] = {
     {FN_Spawn, "55 8B EC 83 EC 54 53 56 8B D9 57 89", "ECoopSpawner::SpawnNPC"},
-    {0x006B04DE, "8D 88 38 0A 00 00", "pawn+0xA38 controller"},
-    {0x005127AC, "88 88 C5 06 00 00", "pawn+0x6C5 bark class"},
-    {0x005127D1, "8A 86 41 04 00 00", "controller+0x441 alternate bark class"},
-    {0x004C1208, "8A 80 4A 04 00 00", "controller+0x44A bark class"},
+    {scc::VA(0x006B04DE, 0x006B0782), "8D 88 38 0A 00 00", "pawn+0xA38 controller"},
+    {scc::VA(0x005127AC, 0x00512F3F), "88 88 C5 06 00 00", "pawn+0x6C5 bark class"},
+    {scc::VA(0x005127D1, 0x00512F64), "8A 86 41 04 00 00", "controller+0x441 alternate bark class"},
+    {scc::VA(0x004C1208, 0x004C1605), "8A 80 4A 04 00 00", "controller+0x44A bark class"},
 };
 const Sig kLastStandSigs[] = {
     {FN_LSPickMesh, "55 8B EC 51 56 8B F1 83 BE BC 04 00 00 00", "LastStandSpawner mesh pick"},
     {FN_SpawnMgrLookup, "56 8B F1 8D 44 24 08 50 8D 4E 3C E8", "SpawnManager lookup"},
-    {0x006C4479, "8A 40 20 83 A6 40 04 00 00 00 88 86 8A 03 00 00", "wave+0x20 npc class"},
-    {0x006C458B, "8B 86 24 05 00 00 3B 86 D4 04 00 00", "spawner+0x524 wave id / +0x4D0 waves"},
+    {scc::VA(0x006C4479, 0x006C482E), "8A 40 20 83 A6 40 04 00 00 00 88 86 8A 03 00 00", "wave+0x20 npc class"},
+    {scc::VA(0x006C458B, 0x006C4940), "8B 86 24 05 00 00 3B 86 D4 04 00 00", "spawner+0x524 wave id / +0x4D0 waves"},
 };
 const Sig kBankSigs[] = {
     {SITE_BankMode, "8B 41 2C 8B 80 FC 07 00 00 0F B6 B8 FC 03 00 00", "bank loader mode check"},
-    {0x006C3DD2, "33 DB FF 75 04 8D 4D 00 53 E8", "bank loader continuation"},
-    {0x006C3C60, "8B 81 94 00 00 00 8B 4D 58 8A 04 01 3C 0E", "bank loader level list"},
-    {0x006C3D94, "E8 ?? ?? ?? ?? 8B 58 48 8B 3B 83 EC 14 8B CC 68 E8 C1 F4 00 03 FE E8", "vanilla bank load call"},
-    {FN_GetEngine, "83 3D 78 21 3A 01 00 75 09", "GetEngine"},
+    {scc::VA(0x006C3DD2, 0x006C4187), "33 DB FF 75 04 8D 4D 00 53 E8", "bank loader continuation"},
+    {scc::VA(0x006C3C60, 0x006C4015), "8B 81 94 00 00 00 8B 4D 58 8A 04 01 3C 0E", "bank loader level list"},
+    {scc::VA(0x006C3D94, 0x006C4149), "E8 ?? ?? ?? ?? 8B 58 48 8B 3B 83 EC 14 8B CC 68 E8 C1 F4 00 03 FE E8", "vanilla bank load call",
+     "E8 ?? ?? ?? ?? 8B 58 48 8B 3B 83 EC 14 8B CC 68 2C C2 F4 00 03 FE E8"},
+    {FN_GetEngine, "83 3D 78 21 3A 01 00 75 09", "GetEngine", "83 3D 38 32 3A 01 00 75 09"},
     {FN_StrCtor, "33 C0 56 8B F1 57 8B 7C 24 0C 89 46 04 89 46 08", "FString(const char*)"},
 };
 const Sig kWeaponSigs[] = {
-    {0x006AFE50, "8D 86 FC 03 00 00 50", "spawner+0x3FC starting inventory"},
-    {0x006AEF4E, "F6 80 74 05 00 00 04", "item+0x574 weapon bit"},
-    {0x006C40D6, "8B 86 E4 04 00 00", "Last Stand pistol list"},
-    {0x006C4106, "8B 86 F4 04 00 00", "Last Stand shotgun list"},
-    {0x006C4133, "8B 86 04 05 00 00", "Last Stand SMG list"},
-    {0x006C4151, "8B 86 14 05 00 00", "Last Stand assault list"},
-    {0x0053EC78, "8B 8B 34 01 00 00", "actor+0x134 level"},
+    {scc::VA(0x006AFE50, 0x006B00F4), "8D 86 FC 03 00 00 50", "spawner+0x3FC starting inventory"},
+    {scc::VA(0x006AEF4E, 0x006AF1F2), "F6 80 74 05 00 00 04", "item+0x574 weapon bit"},
+    {scc::VA(0x006C40D6, 0x006C448B), "8B 86 E4 04 00 00", "Last Stand pistol list"},
+    {scc::VA(0x006C4106, 0x006C44BB), "8B 86 F4 04 00 00", "Last Stand shotgun list"},
+    {scc::VA(0x006C4133, 0x006C44E8), "8B 86 04 05 00 00", "Last Stand SMG list"},
+    {scc::VA(0x006C4151, 0x006C4506), "8B 86 14 05 00 00", "Last Stand assault list"},
+    {scc::VA(0x0053EC78, 0x0053F3A7), "8B 8B 34 01 00 00", "actor+0x134 level"},
 };
-const Sig kAltSig = {0x005127CC, "39 78 04 75 16 8A 86 41 04 00 00 84 C0", "SetType alternate bark check"};
+const Sig kAltSig = {scc::VA(0x005127CC, 0x00512F5F), "39 78 04 75 16 8A 86 41 04 00 00 84 C0", "SetType alternate bark check"};
 const Sig kFamilySig = {SITE_BarkFamily, "83 F9 11 74 E7 83 F9 12 75 20 EB E0", "barks.xml family filter"};
 
 // ---------------------------------------------------------------------------------------------
@@ -323,7 +335,7 @@ void LoadConfig() {
 bool CheckAll(const Sig* s, size_t n, const char* feature) {
     bool ok = true;
     for (size_t i = 0; i < n; ++i) {
-        if (!CheckBytes(s[i].va, s[i].hex)) {
+        if (!CheckBytes(s[i].va, SigHex(s[i]))) {
             Log("Signature mismatch at %08lX (%s): %s disabled", s[i].va, s[i].what, feature);
             ok = false;
         }
@@ -342,7 +354,7 @@ inline BYTE*& PTR(BYTE* p, DWORD off) { return *reinterpret_cast<BYTE**>(p + off
 // spawner's object name from the level package), so both PCs make the same choices in the same order and
 // the game's own (synced) RNG is never drawn from. Outside a networked session a per-launch salt is mixed
 // in, so solo matches still differ between launches.
-constexpr DWORD G_NetSession = 0x0142DFC4;  // != 0: networked lockstep session
+const DWORD G_NetSession = scc::VA(0x0142DFC4, 0x0142F084);  // != 0: networked lockstep session
 DWORD g_soloSalt = 0;
 
 bool Networked() {
@@ -397,19 +409,21 @@ void* MakeTrampoline(DWORD target, size_t n) {
 //      entry = MapList::Find(id), name = FString at entry+0x44). Independent of other mods.
 //   2. Fallback, outside networked sessions only: the last UMDS\<map>.umd opened (CreateFile import hook).
 // ---------------------------------------------------------------------------------------------
-constexpr DWORD VA_Session = 0x0142DFB8;        // Session* g_pSession
-constexpr DWORD FN_SessionGetInt = 0x00845154;  // int __thiscall Session::GetInt(int idx); 0 = map id
-constexpr DWORD FN_MapList = 0x004ED6C8;        // MapList* __cdecl() (singleton)
-constexpr DWORD FN_MapListFind = 0x008554CB;    // MapEntry* __thiscall(MapList*, int id)
+const DWORD VA_Session = scc::VA(0x0142DFB8, 0x0142F078);        // Session* g_pSession
+const DWORD FN_SessionGetInt = scc::VA(0x00845154, 0x00845338);  // int __thiscall Session::GetInt(int idx); 0 = map id
+const DWORD FN_MapList = scc::VA(0x004ED6C8, 0x004EDAA7);        // MapList* __cdecl() (singleton)
+const DWORD FN_MapListFind = scc::VA(0x008554CB, 0x00855770);    // MapEntry* __thiscall(MapList*, int id)
 constexpr DWORD MAP_Name = 0x44;                // FString {char* data, int num, int max}
 
 const Sig kSessionSigs[] = {
-    {0x007C5C25,
+    {scc::VA(0x007C5C25, 0x007C6100),
      "8B 0D B8 DF 42 01 83 EC 14 56 6A 00 E8 1E F5 07 00 50 E8 8C 7A D2 FF 8B C8 E8 88 F8 08 00 8B 0D B8 DF 42 01 "
      "8B F0 85 F6 74 32 57 E8 96 F6 07 00 83 7E 48 00 8B 7E 20 74 05 8B 76 44",
-     "travel URL builder: session map id -> map list entry +0x44 name"},
+     "travel URL builder: session map id -> map list entry +0x44 name",
+     "8B 0D 78 F0 42 01 83 EC 14 56 6A 00 E8 27 F2 07 00 50 E8 90 79 D2 FF 8B C8 E8 52 F6 08 00 8B 0D 78 F0 42 01 "
+     "8B F0 85 F6 74 32 57 E8 9F F3 07 00 83 7E 48 00 8B 7E 20 74 05 8B 76 44"},
     {FN_SessionGetInt, "8B 41 28 85 C0 74 18 8B 40 5C 8B 4C 24 04", "Session::GetInt"},
-    {FN_MapList, "83 3D 40 EC 41 01 00 75 37", "map list singleton"},
+    {FN_MapList, "83 3D 40 EC 41 01 00 75 37", "map list singleton", "83 3D 00 FD 41 01 00 75 37"},
     {FN_MapListFind, "55 8B EC 51 53 56 8B F1 57 8B 7E 08", "map list find by id"},
 };
 bool g_sessionOk = false;
@@ -636,7 +650,7 @@ void* FindPreset(const char* path) {
 }
 
 // Text buffer the engine formats load errors into (ObjectNotFound, PackageNotFound, ...).
-constexpr DWORD VA_ErrorText = 0x013C6668;
+const DWORD VA_ErrorText = scc::VA(0x013C6668, 0x013C7728);
 
 void* LoadPreset(const char* path) {
     void* cls = reinterpret_cast<StaticClassFn>(FN_LegoPresetClass)();
@@ -658,7 +672,7 @@ bool g_loadNow = false;
 // of the stream; 0x4314F4 then dereferences a null chunk (0x4315AA). Only safe when a re-read fix
 // serves such reads from the archive.
 bool LoadSafe() {
-    return !*reinterpret_cast<int*>(VA_LinLoad) || scc::LinearRereadOn();
+    return (VA_LinLoad && !*reinterpret_cast<int*>(VA_LinLoad)) || scc::LinearRereadOn();
 }
 
 void* GetPreset(const char* path) {
@@ -670,8 +684,9 @@ void* GetPreset(const char* path) {
 // Loads one Barks_* package exactly the way the game's bank loader does:
 //   obj = GetEngine()->[+0x48]; obj->vfunc[0x198](FString by value, 0x14 bytes on the stack).
 void LoadBank(const char* path) {
+    DWORD getEngine = FN_GetEngine, strCtor = FN_StrCtor;
     __asm {
-        mov eax, 0x00792C63
+        mov eax, getEngine
         call eax
         mov ebx, [eax + 0x48]
         mov edi, [ebx]
@@ -680,7 +695,7 @@ void LoadBank(const char* path) {
         mov dword ptr [esp + 0x10], 0
         mov ecx, esp
         push path
-        mov eax, 0x0040C571
+        mov eax, strCtor
         call eax
         mov ecx, ebx
         call dword ptr [edi]
@@ -838,14 +853,13 @@ void ForgetSpawnerTables() {
 
 enum Kind { K_Other, K_Story, K_Hunter, K_MultiBB, K_FaceOff, K_LastStand };
 Kind KindOf(BYTE* sp) {
-    switch (*reinterpret_cast<DWORD*>(sp)) {
-    case VT_CoopSpawner:
-    case VT_RussianSpySpawner: return K_Story;
-    case VT_HunterSpawner: return K_Hunter;
-    case VT_MultiBBHunterSpawner: return K_MultiBB;
-    case VT_FaceoffSpawner: return K_FaceOff;
-    case VT_LastStandSpawner: return K_LastStand;
-    }
+    const DWORD vt = *reinterpret_cast<DWORD*>(sp);
+    if (!vt) return K_Other;
+    if (vt == VT_CoopSpawner || vt == VT_RussianSpySpawner) return K_Story;
+    if (vt == VT_HunterSpawner) return K_Hunter;
+    if (vt == VT_MultiBBHunterSpawner) return K_MultiBB;
+    if (vt == VT_FaceoffSpawner) return K_FaceOff;
+    if (vt == VT_LastStandSpawner) return K_LastStand;
     return K_Other;
 }
 const char* KindName(Kind k) {
@@ -1477,11 +1491,11 @@ __declspec(naked) void Hook_BankMode() {
         jnz handled
         mov eax, [ecx + 0x2C]
         mov eax, [eax + 0x7FC]
-        push 0x006C3D1B
+        push RET_BankMode
         ret
     handled:
         xor ebx, ebx
-        push 0x006C3DD4
+        push RET_BankDone
         ret
     }
 }
@@ -1499,11 +1513,11 @@ __declspec(naked) void Hook_BankMode() {
 //   personRec (0x24 bytes): +0x08 next variation index, +0x14 variation array (0x0C each:
 //   +0 USound*, +4 alternate USound* (radio copy), +8 play count), +0x18 variation count.
 // ---------------------------------------------------------------------------------------------
-constexpr DWORD VT_BarkManager = 0x01063F54;
+const DWORD VT_BarkManager = scc::VA(0x01063F54, 0x01063FBC);
 constexpr DWORD SLOT_BarkPlay = 0xD8;
-constexpr DWORD FN_BarkPlay = 0x006C1B11;
-constexpr DWORD FN_NameStr = 0x0045BBCC;    // const char* __thiscall(nameTable, int index)
-constexpr DWORD VA_NameTable = 0x014180B0;  // ecx for FN_NameStr
+const DWORD FN_BarkPlay = scc::VA(0x006C1B11, 0x006C1EC6);
+const DWORD FN_NameStr = scc::VA(0x0045BBCC, 0x0045C373);    // const char* __thiscall(nameTable, int index)
+const DWORD VA_NameTable = scc::VA(0x014180B0, 0x01419170);  // ecx for FN_NameStr
 constexpr DWORD ENG_IsCoopLevel = 0xD4;
 constexpr DWORD GI_PlayerCount = 0x3C4;     // pPlayerList.Num
 constexpr DWORD PREC_Next = 0x08;
@@ -1513,11 +1527,11 @@ constexpr DWORD VAR_Size = 0x0C;
 
 const Sig kBarkFilterSigs[] = {
     {FN_BarkPlay, "55 8B EC 83 EC 44 53 56 8B 75 08 8B 46 2C 3B 46 1C", "bark play"},
-    {0x006C1BBC, "8B 45 0C 83 78 18 00", "bark play: person record +0x18 count"},
-    {0x006C1C5B, "8B 4D 0C 8B 41 08 89 83 E4 00 00 00 8B 51 14 89 45 C4 6B C0 0C", "bark play: +0x08 index / +0x14 variations"},
-    {0x006C1D27, "C2 14 00", "bark play: ret 14h"},
+    {scc::VA(0x006C1BBC, 0x006C1F71), "8B 45 0C 83 78 18 00", "bark play: person record +0x18 count"},
+    {scc::VA(0x006C1C5B, 0x006C2010), "8B 4D 0C 8B 41 08 89 83 E4 00 00 00 8B 51 14 89 45 C4 6B C0 0C", "bark play: +0x08 index / +0x14 variations"},
+    {scc::VA(0x006C1D27, 0x006C20DC), "C2 14 00", "bark play: ret 14h"},
     {FN_NameStr, "55 8B EC 56 8B F1 EB 08 6A 00 FF 15 2C 93 F2 00", "FName -> string"},
-    {FN_GetEngine, "83 3D 78 21 3A 01 00 75 09", "GetEngine"},
+    {FN_GetEngine, "83 3D 78 21 3A 01 00 75 09", "GetEngine", "83 3D 38 32 3A 01 00 75 09"},
 };
 
 // Excluded sound names: one block holding a sorted array of lowercase strings (binary search) and
@@ -1784,7 +1798,7 @@ bool g_initHooked = false;
 void ApplyAltBark() {
     if (g_cfg.keepNativeVoices == g_altPatched || g_altSig < 0) return;
     if (g_altSig == 0) {
-        g_altSig = CheckBytes(kAltSig.va, kAltSig.hex) ? 1 : -1;
+        g_altSig = CheckBytes(kAltSig.va, SigHex(kAltSig)) ? 1 : -1;
         if (g_altSig < 0) {
             Log("Signature mismatch at %08lX (%s): KeepNativeVoicesInSolo disabled", kAltSig.va, kAltSig.what);
             return;
@@ -1836,14 +1850,36 @@ void InstallHooks() {
     }
 }
 
+// scc::InstallLevelGen() only knows the retail LoadMap call (0x7A186A -> 0x795364). The Ubisoft Connect
+// LoadMap makes the same call at 0x7A1D92 (-> 0x7955A6, thiscall(engine, float), ret 4). Same shared
+// counter, flag and stub, so whichever mod comes first hooks the site once.
+bool InstallLevelGenAnyBuild() {
+    if (scc::GameBuild() != scc::BUILD_UBI2015) return scc::InstallLevelGen();
+    scc::LevelShared* s = scc::LevelBlock();
+    if (!s) return false;
+    if (s->hooked) return true;
+    scc::PatchLock lock;
+    if (s->hooked) return true;
+    if (!CheckBytes(0x007955A6, "83 3D ?? ?? ?? ?? 00 75 25 F3 0F 10 44 24 04")) return false;
+    int r = scc::ChainCall5(0x007A1D92, 0x007955A6, reinterpret_cast<void*>(&scc::LevelLoadStub), &scc::g_levelNext);
+    if (r > 0) s->hooked = 1;
+    return r > 0;
+}
+
 void Install() {
+    const int build = scc::GameBuild();
+    Log("Game build: %s", scc::BuildName(build));
+    if (build == scc::BUILD_UNKNOWN) {
+        Log("Conviction_game.exe is not retail 1.04 or Ubisoft Connect 2015; disabled");
+        return;
+    }
     if (GetModuleHandleA(nullptr) != reinterpret_cast<HMODULE>(0x400000)) {
         Log("Unexpected image base; disabled");
         return;
     }
     if (g_cfg.allModeTextures) PatchModeTextures();
     if (!CheckAll(kCoreSigs, _countof(kCoreSigs), "everything")) return;
-    scc::InstallLevelGen();
+    if (!InstallLevelGenAnyBuild()) Log("Map load counter not available: re-inits are told apart by level and fields only");
     g_sessionOk = CheckAll(kSessionSigs, _countof(kSessionSigs), "map name from session (file fallback only)");
     g_nameOk = CheckBytes(FN_NameStr, "55 8B EC 56 8B F1 EB 08 6A 00 FF 15 2C 93 F2 00");
     if (!g_nameOk) Log("Signature mismatch at %08lX (FName -> string): spawner seeds use map / mode / tier only", FN_NameStr);
@@ -1852,7 +1888,8 @@ void Install() {
                 VtHolds(VT_MultiBBHunterSpawner, 0x168, FN_SpawnerInit) && VtHolds(VT_CoopSpawner, 0x168, FN_SpawnerInit) &&
                 VtHolds(VT_LastStandSpawner, 0x168, FN_LSInit) && VtHolds(VT_LastStandSpawner, 0x4B0, FN_LSPickMesh) &&
                 VtHolds(VT_HunterSpawner, 0x4B0, FN_CoopPickMesh) && VtHolds(VT_HunterSpawner, 0x4AC, FN_Spawn) &&
-                CheckBytes(0x006C4AAB, "E8 08 B4 FE FF");  // Last Stand init calls FN_SpawnerInit
+                // Last Stand init calls FN_SpawnerInit
+                CheckBytes(scc::VA(0x006C4AAB, 0x006C4E60), build == scc::BUILD_UBI2015 ? "E8 F7 B2 FE FF" : "E8 08 B4 FE FF");
     if (!vtOk) {
         Log("Spawner vtables differ from the expected build; disabled");
         return;
@@ -1861,7 +1898,7 @@ void Install() {
     g_installed = true;
     ApplyAltBark();
     if (g_cfg.parseFamilies) {
-        if (CheckBytes(kFamilySig.va, kFamilySig.hex)) {
+        if (CheckBytes(kFamilySig.va, SigHex(kFamilySig))) {
             // lea eax,[ecx-0Eh]; cmp eax,5; jbe 0x6C3433 (coop-level check); jmp 0x6C3471; nop; nop
             const BYTE code[12] = {0x8D, 0x41, 0xF2, 0x83, 0xF8, 0x05, 0x76, 0xE4, 0xEB, 0x20, 0x90, 0x90};
             Log(WriteCode(SITE_BarkFamily, code, sizeof(code)) ? "barks.xml: ArabicSoldier..USThug families kept on coop levels"
@@ -1892,7 +1929,7 @@ BOOL APIENTRY DllMain(HMODULE mod, DWORD reason, LPVOID) {
         Log("ConvictionDeniableOpsNPCs loaded (enabled=%d)", g_cfg.enabled);
         if (g_cfg.enabled) {
             Install();
-            InstallFileHooks();
+            if (scc::GameBuild() != scc::BUILD_UNKNOWN) InstallFileHooks();
         }
     }
     return TRUE;
