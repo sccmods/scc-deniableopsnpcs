@@ -129,7 +129,7 @@ struct Sig {
     const char* what;
     const char* ubi = nullptr;
 };
-const char* SigHex(const Sig& s) { return s.ubi && scc::GameBuild() == scc::BUILD_UBI2015 ? s.ubi : s.hex; }
+const char* SigHex(const Sig& s) { return s.ubi && scc::UbiLayout() ? s.ubi : s.hex; }
 
 const Sig kCoreSigs[] = {
     {FN_GetLevelInfo, "E8 29 05 20 00 85 C0 74 0C 8B 10 8B C8 FF 92 04 01 00 00", "GetLevelInfo",
@@ -1764,7 +1764,7 @@ bool HookEntry(DWORD target, size_t n, void* repl, void** orig) {
     return WriteJmp(target, repl, n);
 }
 
-bool VtHolds(DWORD vt, DWORD slot, DWORD fn) { return *reinterpret_cast<DWORD*>(vt + slot) == fn; }
+bool VtHolds(DWORD vt, DWORD slot, DWORD fn) { return vt && fn && *reinterpret_cast<DWORD*>(vt + slot) == fn; }
 
 // Every texture in a map's .ass carries a game-mode mask (AvailabilityFlags). l3d::AssetPack::LoadMips
 // (Lead3DEngine +0x12798) only creates the ones matching l3d::SetCurrentGameMode, so presets the level
@@ -1873,7 +1873,7 @@ void Install() {
                 VtHolds(VT_LastStandSpawner, 0x168, FN_LSInit) && VtHolds(VT_LastStandSpawner, 0x4B0, FN_LSPickMesh) &&
                 VtHolds(VT_HunterSpawner, 0x4B0, FN_CoopPickMesh) && VtHolds(VT_HunterSpawner, 0x4AC, FN_Spawn) &&
                 // Last Stand init calls FN_SpawnerInit
-                CheckBytes(scc::VA(0x006C4AAB, 0x006C4E60), build == scc::BUILD_UBI2015 ? "E8 F7 B2 FE FF" : "E8 08 B4 FE FF");
+                CheckBytes(scc::VA(0x006C4AAB, 0x006C4E60), scc::UbiLayout(build) ? "E8 F7 B2 FE FF" : "E8 08 B4 FE FF");
     if (!vtOk) {
         Log("Spawner vtables differ from the expected build; disabled");
         return;
